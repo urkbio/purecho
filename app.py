@@ -14,6 +14,7 @@ from dotenv import load_dotenv
 load_dotenv()
 from flask_wtf.csrf import CSRFProtect
 from flask_sqlalchemy.pagination import Pagination
+from sqlalchemy.orm import load_only
 
 
 # 本地应用模块
@@ -66,7 +67,20 @@ class SearchPagination(Pagination):
 
 
 def _search_pagination(query, page, per_page, order_by):
-    posts = Post.query.filter_by(is_page=False).order_by(order_by).all()
+    # load_only 只取搜索/展示需要的列，不加载 content 原文以降低内存占用；
+    # 匹配与打分全部交由 Python（re.IGNORECASE）完成，保证与原始行为一致。
+    # 不用 SQL ILIKE 预筛选：SQLite 的 lower() 只折叠 ASCII 大小写，对带
+    # 重音的非 ASCII 字符（如 Ä/ä）会漏掉 Python 本应命中的结果。
+    posts = (
+        Post.query
+        .options(load_only(
+            Post.id, Post.title, Post.slug, Post.plain_text,
+            Post.is_page, Post.created_at, Post.updated_at,
+        ))
+        .filter(Post.is_page.is_(False))
+        .order_by(order_by)
+        .all()
+    )
     results = search_posts(posts, query)
     return SearchPagination(results, page=page, per_page=per_page, error_out=False)
 
