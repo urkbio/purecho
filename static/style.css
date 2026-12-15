@@ -556,17 +556,9 @@ footer hr {
 }
 
 /* Responsive images and media */
-img, video, iframe {
+img, video {
     max-width: 100%;
     height: auto;
-}
-
-.embedded-page {
-    display: block;
-    width: 100%;
-    height: 480px;
-    overflow: hidden;
-    border: 0;
 }
 
 /* Dark mode support (optional) */
