@@ -11,6 +11,7 @@ from functools import wraps
 # 第三方库
 from flask import Flask, render_template, request, redirect, url_for, Response, session, flash, send_file
 from dotenv import load_dotenv
+load_dotenv()
 from flask_wtf.csrf import CSRFProtect
 from flask_sqlalchemy.pagination import Pagination
 
@@ -20,9 +21,6 @@ from models import db, Post, Tag, AdminPassword
 from services.data_manager import export_and_clear_data, export_data, import_data, load_backup, _plain_text, ensure_plain_text_column
 from services.markdown import render_html
 from services.search import search_posts
-
-# 加载环境变量
-load_dotenv()
 
 from config import Config
 from feed import generate_feed
