@@ -1,11 +1,22 @@
 from datetime import datetime, timezone, timedelta
 from flask_sqlalchemy import SQLAlchemy
 from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 # 设置中国时区
 CHINA_TZ = timezone(timedelta(hours=8))
 
 db = SQLAlchemy()
+
+@event.listens_for(Engine, 'connect')
+def _sqlite_pragmas(connection, _):
+    if connection.__class__.__module__.startswith('sqlite3'):
+        cursor = connection.cursor()
+        cursor.execute('PRAGMA journal_mode=WAL')
+        cursor.execute('PRAGMA synchronous=NORMAL')
+        cursor.execute('PRAGMA foreign_keys=ON')
+        cursor.close()
 
 class AdminPassword(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -21,6 +32,7 @@ class Post(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     title = db.Column(db.String(200), nullable=False)
     content = db.Column(db.Text, nullable=False)
+    plain_text = db.Column(db.Text, nullable=False, default='')
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(CHINA_TZ))
     updated_at = db.Column(db.DateTime, default=lambda: datetime.now(CHINA_TZ), onupdate=lambda: datetime.now(CHINA_TZ))
     is_page = db.Column(db.Boolean, default=False)  # 是否为独立页面

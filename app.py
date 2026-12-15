@@ -1,6 +1,9 @@
 # 标准库
 import os
 import json
+import re
+import time
+from threading import Lock
 import nh3
 from datetime import datetime
 from functools import wraps
@@ -14,7 +17,7 @@ from flask_sqlalchemy.pagination import Pagination
 
 # 本地应用模块
 from models import db, Post, Tag, AdminPassword
-from services.data_manager import export_and_clear_data, export_data, import_data, load_backup
+from services.data_manager import export_and_clear_data, export_data, import_data, load_backup, _plain_text, ensure_plain_text_column
 from services.markdown import render_html
 from services.search import search_posts
 
@@ -33,6 +36,20 @@ app.secret_key = app.config['SECRET_KEY']
 csrf = CSRFProtect(app)
 
 db.init_app(app)
+_login_failures = {}
+_schema_ready = False
+_schema_init_lock = Lock()
+
+@app.before_request
+def ensure_database_schema():
+    global _schema_ready
+    if not _schema_ready:
+        with _schema_init_lock:
+            if _schema_ready:
+                return
+            db.create_all()
+            ensure_plain_text_column()
+            _schema_ready = True
 
 
 _EMBEDDED_RESIZE_SCRIPT = """
@@ -180,13 +197,25 @@ def sitemap():
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
+    now = time.monotonic()
+    client_ip = request.remote_addr or 'unknown'
+    failures, locked_until = _login_failures.get(client_ip, (0, 0))
+    if locked_until > now:
+        flash('登录失败次数过多，请 5 分钟后再试')
+        return render_template('login.html', year=datetime.now().year, config=app.config), 429
+    if locked_until:
+        _login_failures.pop(client_ip, None)
+        failures = 0
     if request.method == 'POST':
         password = request.form['password']
         admin_pwd = AdminPassword.query.first()
         
         if admin_pwd and admin_pwd.check_password(password):
+            _login_failures.pop(client_ip, None)
             session['logged_in'] = True
             return redirect(url_for('admin'))
+        failures += 1
+        _login_failures[client_ip] = (failures, now + 300 if failures >= 5 else 0)
         flash('密码错误')
     
     current_year = datetime.now().year
@@ -233,8 +262,12 @@ def admin_write():
         tags = request.form['tags'].strip()
         is_page = 'is_page' in request.form
         slug = request.form['slug'].strip() or datetime.now().strftime('%Y-%m-%d-%H%M%S')
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', slug) or Post.query.filter_by(slug=slug).first():
+            flash('URL 标识无效或已被使用')
+            return render_template('admin_write.html', year=datetime.now().year, config=app.config,
+                                   form=request.form), 400
         
-        post = Post(title=title, content=content, is_page=is_page, slug=slug)
+        post = Post(title=title, content=content, plain_text=_plain_text(content), is_page=is_page, slug=slug)
         
         # 处理标签
         if tags:
@@ -292,6 +325,14 @@ def edit(id):
     if request.method == 'POST':
         post.title = request.form['title'].strip()
         post.content = request.form['content']
+        new_slug = request.form['slug'].strip()
+        duplicate = Post.query.filter(Post.slug == new_slug, Post.id != post.id).first()
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', new_slug) or duplicate:
+            flash('URL 标识无效或已被使用')
+            return render_template('edit.html', post=post, year=datetime.now().year,
+                                   config=app.config, form=request.form), 400
+        post.slug = new_slug
+        post.plain_text = _plain_text(post.content)
         post.is_page = 'is_page' in request.form
         post.tags.clear()
         
@@ -329,15 +370,8 @@ def delete(id):
 def cleanup_empty_tags():
     """自动清理没有文章的标签"""
     try:
-        # 查找所有标签
-        all_tags = Tag.query.all()
-        deleted_count = 0
-        
-        for tag in all_tags:
-            # 检查标签下是否有文章
-            if tag.posts.count() == 0:
-                db.session.delete(tag)
-                deleted_count += 1
+        result = db.session.execute(db.delete(Tag).where(~Tag.posts.any()))
+        deleted_count = result.rowcount
         
         if deleted_count > 0:
             db.session.commit()

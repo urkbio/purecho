@@ -1,9 +1,6 @@
 import re
-from html import unescape
 
-import nh3
-
-from services.markdown import render_html
+from services.data_manager import _plain_text
 
 TITLE_WEIGHT = 0.7
 CONTENT_WEIGHT = 0.3
@@ -14,12 +11,6 @@ EXCERPT_CONTEXT = 60
 def _compile_query(query):
     # re.escape 确保用户输入只按字面匹配，不会被当作正则表达式执行。
     return re.compile(re.escape(query), re.IGNORECASE)
-
-
-def _plain_text(content):
-    html = render_html(content)
-    text = nh3.clean(html, tags=set())
-    return ' '.join(unescape(text).split())
 
 
 def _highlight_segments(text, pattern):
@@ -67,7 +58,7 @@ def search_posts(posts, query):
     results = []
 
     for post in posts:
-        content = _plain_text(post.content)
+        content = post.plain_text or _plain_text(post.content)
         title_match = pattern.search(post.title)
         content_match = pattern.search(content)
         score = (

@@ -5,6 +5,24 @@ import os
 from datetime import datetime
 
 from models import db, Post, Tag, post_tags
+from config import DATA_DIR
+from services.markdown import render_html
+import nh3
+from html import unescape
+from sqlalchemy import text
+
+def _plain_text(content):
+    return ' '.join(unescape(nh3.clean(render_html(content), tags=set())).split())
+
+
+def ensure_plain_text_column():
+    columns = db.session.execute(text('PRAGMA table_info(post)')).mappings().all()
+    if columns and not any(column['name'] == 'plain_text' for column in columns):
+        db.session.execute(text("ALTER TABLE post ADD COLUMN plain_text TEXT NOT NULL DEFAULT ''"))
+        db.session.commit()
+    for post in Post.query.filter((Post.plain_text == None) | (Post.plain_text == '')).yield_per(100):
+        post.plain_text = _plain_text(post.content)
+    db.session.commit()
 
 
 def _validate_backup(data):
@@ -19,7 +37,7 @@ def load_backup(source):
     if isinstance(source, (str, os.PathLike)):
         source_path = os.fspath(source)
         if not os.path.isabs(source_path):
-            backups_path = os.path.join(os.getcwd(), 'backups', source_path)
+            backups_path = os.path.join(DATA_DIR, 'backups', source_path)
             current_path = os.path.join(os.getcwd(), source_path)
             if os.path.exists(backups_path):
                 source_path = backups_path
@@ -65,7 +83,7 @@ def export_data(output_file=None):
     if not output_file:
         output_file = f'backup_{datetime.now().strftime("%Y%m%d_%H%M%S")}.json'
 
-    backups_dir = os.path.join(os.getcwd(), 'backups')
+    backups_dir = os.path.join(DATA_DIR, 'backups')
     os.makedirs(backups_dir, exist_ok=True)
     output_path = os.path.join(backups_dir, output_file)
     with open(output_path, 'w', encoding='utf-8') as f:
@@ -113,6 +131,7 @@ def import_data(data):
             new_post = Post(
                 title=post_data['title'],
                 content=post_data['content'],
+                plain_text=_plain_text(post_data['content']),
                 is_page=post_data['is_page'],
                 slug=post_data['slug']
             )
@@ -125,8 +144,11 @@ def import_data(data):
 
             for tag_name in post_data.get('tags', []):
                 tag = Tag.query.filter_by(name=tag_name).first()
-                if tag:
-                    new_post.tags.append(tag)
+                if not tag:
+                    tag = Tag(name=tag_name)
+                    db.session.add(tag)
+                    db.session.flush()
+                new_post.tags.append(tag)
 
             db.session.add(new_post)
             imported_count += 1

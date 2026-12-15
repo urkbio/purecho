@@ -8,18 +8,23 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="form-group">
         <label for="title">标题：</label>
-        <input type="text" id="title" name="title" value="{{ post.title }}" required>
+        <input type="text" id="title" name="title" value="{{ form.get('title', post.title) if form else post.title }}" required>
+    </div>
+    <div class="form-group">
+        <label for="slug">URL 标识：</label>
+        <input type="text" id="slug" name="slug" value="{{ form.get('slug', post.slug) if form else post.slug }}" required pattern="[A-Za-z0-9_-]+">
+        <small>修改 slug 会导致原有外链和收藏链接失效。</small>
     </div>
     
     <div class="form-group">
         <label for="content">内容：</label>
-        <textarea id="content" name="content" rows="10" cols="50" required>{{ post.content }}</textarea>
+        <textarea id="content" name="content" rows="10" cols="50" required>{{ form.get('content', post.content) if form else post.content }}</textarea>
     </div>
     
     <div class="form-group">
         <label for="tags">标签（用逗号分隔）：</label>
         <div class="tags-input-container">
-            <input type="text" id="tags" name="tags" value="{{ post.tags|map(attribute='name')|join(',') }}">
+            <input type="text" id="tags" name="tags" value="{{ form.get('tags', post.tags|map(attribute='name')|join(',')) if form else post.tags|map(attribute='name')|join(',') }}">
             <div id="tags-suggestions" class="tags-suggestions"></div>
         </div>
     </div>
@@ -127,7 +132,7 @@
 
     <div class="form-group">
         <label>
-            <input type="checkbox" name="is_page" {% if post.is_page %}checked{% endif %}> 作为独立页面
+            <input type="checkbox" name="is_page" {% if (form and form.get('is_page')) or (not form and post.is_page) %}checked{% endif %}> 作为独立页面
         </label>
     </div>
     

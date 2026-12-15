@@ -21,6 +21,7 @@ Thumbs.db
 
 # SQLite 数据库文件
 blog.db
+data/
 
 # 环境变量文件
 .env
