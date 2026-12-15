@@ -38,3 +38,6 @@ cookies.txt
 
 #忽略自定义代码
 templates/_local_*.html
+
+#忽略本地测试文件（不纳入仓库，保留在本地运行）
+test_search.py
